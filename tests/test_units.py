@@ -241,3 +241,14 @@ def test_text_pay_fills_only_missing_salaries():
     assert with_text_pay(ad, 99_000, 120_000).salary_min is None  # invented figure dropped
     stated = posting(2, lo=80_000, hi=90_000)
     assert with_text_pay(stated, 1, 2).salary_min == 80_000
+
+
+def test_every_key_is_tried_before_a_weaker_model(monkeypatch):
+    from scout import llm
+
+    monkeypatch.setenv("GEMINI_API_KEY_1", "k1")
+    monkeypatch.setenv("GEMINI_API_KEY_2", "k2")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(llm, "MODELS", ["lite", "flash"])
+    assert llm.api_keys() == ["k1", "k2"]
+    assert llm.targets() == [("lite", 0), ("lite", 1), ("flash", 0), ("flash", 1)]
