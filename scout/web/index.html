@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Talent Market Scout</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Talent Market Scout</h1>
+    <p>Turns a hiring request into a market brief built from live job postings.</p>
+  </header>
+
+  <main>
+    <section class="panel" id="left">
+      <form id="start">
+        <label for="request">Hiring request</label>
+        <input id="request" placeholder="e.g. Data Analyst, Bangalore" autocomplete="off" required>
+        <div class="examples">
+          <button type="button" class="chip">Data Analyst, Bangalore</button>
+          <button type="button" class="chip">Engineer, Texas</button>
+          <button type="button" class="chip">Senior Rust developer, Zurich, pay in USD</button>
+        </div>
+        <div class="row">
+          <label class="inline"><input type="checkbox" id="review" checked> Review the plan before searching</label>
+          <label class="inline">User <input id="user" value="default" size="10"></label>
+        </div>
+        <button type="submit" id="go">Scout the market</button>
+      </form>
+
+      <ol id="steps"></ol>
+      <div id="pause"></div>
+    </section>
+
+    <section class="panel" id="brief" hidden></section>
+  </main>
+
+  <template id="clarify-tpl">
+    <form class="card pause">
+      <h3>A few questions first</h3>
+      <div class="questions"></div>
+      <button type="submit">Continue</button>
+    </form>
+  </template>
+
+  <template id="plan-tpl">
+    <form class="card pause">
+      <h3>Search plan</h3>
+      <p class="muted rationale"></p>
+      <label>Job titles (comma separated) <input name="titles"></label>
+      <label>Location (empty = whole country) <input name="location"></label>
+      <div class="row">
+        <label>Country <input name="country" size="3"></label>
+        <label>Days back <input name="max_days_old" type="number" min="7" max="90"></label>
+        <label>Target postings <input name="target_postings" type="number" min="30" max="300"></label>
+      </div>
+      <label>Exclude words <input name="exclude"></label>
+      <button type="submit">Approve and search</button>
+    </form>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
