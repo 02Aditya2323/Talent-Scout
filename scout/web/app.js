@@ -139,7 +139,7 @@ async function showBrief(b) {
       <h2>${escape(b.role)} · ${escape(b.location)}</h2>
       <span class="outlook ${b.outlook.rating.replace(/ /g, "-").toLowerCase()}">${escape(b.outlook.rating)}</span>
     </div>
-    <p class="muted">${n.postings_relevant} relevant postings · ${n.market_total.toLocaleString()} live ads matched ·
+    <p class="muted">${n.postings_relevant} relevant postings from ${escape(n.sources.join(" and ") || "no source")}${n.market_total ? ` · ${n.market_total.toLocaleString()} live ads on Adzuna` : ""} ·
       <a href="/api/runs/${threadId}/brief.md">Markdown</a> · <a href="/api/runs/${threadId}/brief.json">JSON</a></p>
     <p>${escape(b.summary)}</p>
     <p><b>Outlook:</b> ${escape(b.outlook.reason)} <span class="tag ${b.outlook.confidence}">${b.outlook.confidence}</span></p>
@@ -168,6 +168,7 @@ async function showBrief(b) {
     <ul class="notes">
       ${n.questions.map((q) => `<li><b>Asked:</b> ${escape(q.question)} <b>Answer:</b> ${escape(q.answer)}</li>`).join("") || "<li>No clarifying questions were needed.</li>"}
       <li>Fetched ${n.postings_fetched}, unique ${n.postings_unique}, analysed ${n.postings_analysed}, relevant ${n.postings_relevant}, retries ${n.retries}</li>
+      ${n.searches.map((s) => `<li>${escape(s)}</li>`).join("")}
       ${n.assumptions.map((a) => `<li>${escape(a)}</li>`).join("")}
     </ul>`;
 }

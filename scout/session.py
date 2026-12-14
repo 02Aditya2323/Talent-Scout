@@ -81,13 +81,19 @@ def describe(node: str, u: dict) -> str:
         calls = u["messages"][-1].tool_calls
         return f"Attempt {u['attempt']}: model chose {len(calls)} searches"
     if node == "search":
-        return f"Ran {len(u.get('messages', []))} searches on Adzuna"
+        return f"Ran {len(u.get('messages', []))} job searches in parallel"
     if node == "collect":
-        return f"{u['fetched']} postings fetched, {len(u['candidates'])} look relevant after dedupe"
+        return (
+            f"{u['fetched']} postings fetched, {len(u['candidates'])} match by title after dedupe"
+        )
+    if node == "tally":
+        return (u.get("notes") or ["Counted the relevant postings"])[0]
     if node == "broaden":
         return u["notes"][0]
     if node == "analyse_batch":
-        return f"Tagged {len(u.get('tags', {}))} postings"
+        tags = u.get("tags", {}).values()
+        kept = sum(t.relevant for t in tags)
+        return f"Tagged {len(tags)} postings, {kept} are the requested role"
     if node == "measure":
         m = u["market"]
         n = m.facts[0].postings

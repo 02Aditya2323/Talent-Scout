@@ -6,11 +6,13 @@ from .stats import money
 
 def render_markdown(brief: MarketBrief) -> str:
     r, notes = brief.recommendations, brief.run_notes
+    market = f", {notes.market_total:,} live ads matched on Adzuna" if notes.market_total else ""
+    sources = " and ".join(notes.sources) or "no source"
     lines = [
         f"# Talent market brief: {brief.role}, {brief.location}",
         "",
         f"_Generated {brief.generated_at:%d %b %Y %H:%M} UTC from {notes.postings_relevant} "
-        f"relevant postings ({notes.market_total:,} live ads matched on Adzuna)._",
+        f"relevant postings ({sources}{market})._",
         "",
         "## Summary",
         "",
@@ -43,7 +45,10 @@ def render_markdown(brief: MarketBrief) -> str:
             f"from {band.postings_with_pay} postings that state pay)"
         )
     else:
-        lines.append("- **Salary band:** not enough postings state pay to suggest one")
+        lines.append(
+            "- **Salary band:** too few postings state pay to recommend one (see the Salary "
+            "fact, if any, for what was found)"
+        )
     lines += [
         f"- **Lead the job description with:** {', '.join(r.lead_skills) or 'n/a'}",
         "",
