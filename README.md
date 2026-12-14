@@ -126,7 +126,7 @@ Requires Python 3.11+.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env   # add GEMINI_API_KEY, ADZUNA_APP_ID, ADZUNA_APP_KEY, JSEARCH_API_KEY
+cp .env.example .env   # add GEMINI_API_KEY_1, ADZUNA_APP_ID, ADZUNA_APP_KEY, JSEARCH_API_KEY
 ```
 
 Keys, all free and none needs a card: Gemini from
@@ -135,11 +135,13 @@ Keys, all free and none needs a card: Gemini from
 [OpenWeb Ninja](https://app.openwebninja.com/api/jsearch). Either job source alone is
 enough; the agent uses whichever answers.
 
-The default model is `gemini-3.5-flash-lite`, falling back to `gemini-3.1-flash-lite` and
-then `gemini-3.8-flash` (`SCOUT_MODEL`, `SCOUT_FALLBACK_MODELS`). Free quotas are small:
-about 20 Gemini requests per model per day (a run uses 8-12), Adzuna's trial key 25 calls,
-JSearch 200 requests a month (one per 10 ads). Set `SCOUT_MAX_ADS=50` on trial keys.
-Responses are cached for 12 hours in `.cache/`, so repeating a run costs nothing.
+Models are tried in order: `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`, then
+`gemini-3.8-flash` (`SCOUT_MODELS`). The Flash-Lite models have the largest free quota
+(15 requests a minute, 500 a day, per Google Cloud project); a run uses 8-12. Every key in
+`GEMINI_API_KEY_1`, `_2`, ... is tried before moving to the next model, and keys from
+different projects add their quotas. Adzuna's trial key allows 25 calls, JSearch 200
+requests a month (one per 10 ads). Set `SCOUT_MAX_ADS=50` on trial keys. Responses are
+cached for 12 hours in `.cache/`, so repeating a run costs nothing.
 
 ## Run
 
@@ -193,4 +195,5 @@ Each folder has `brief.json`, `brief.md` and `questions.md`.
   counts twice.
 - Run state lives in memory (`MemorySaver`), so a paused run does not survive a server
   restart. Preferences do (SQLite store).
-- Free Gemini quotas allow only a few runs a day per key.
+- Free quotas cap usage: about 40 runs a day per Gemini project, 25 Adzuna trial calls and
+  about 30 runs a month on JSearch's free tier.

@@ -35,9 +35,11 @@ check: `pay.stated_in` keeps a figure only if it is written in that posting. Thi
 makes "every number traces back to real postings" a property of the code, not a hope
 about the prompt.
 
-Structured calls retry once on malformed JSON, then move down a chain of free Gemini
-models (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.8-flash`), because the
-free tier caps each model at about 20 requests a day and is often overloaded.
+Structured calls retry once on malformed JSON, then move down a chain of (model, API key)
+pairs: `gemini-3.5-flash-lite` on every key, then `gemini-3.1-flash-lite`, then
+`gemini-3.8-flash`. The Flash-Lite models have the largest free quota (500 requests a day
+per project, against 20 for 3.8 Flash), and the free tier is often overloaded, so a 429
+or 503 moves on at once instead of waiting.
 
 ## Human-in-the-loop
 
@@ -71,8 +73,8 @@ effects. Preferences (currency, pay period, country) persist across runs in a La
 - **Small numbers escape the grounding check.** Integers under 10 are allowed so phrases
   like "top 3 skills" pass, which means a wrong "5 employers" would too.
 - **Dedupe is exact.** The same job, reworded on two boards, counts twice.
-- **Free quotas.** A run makes 8-12 model calls, so a free Gemini key allows only a few
-  runs a day. Caching makes repeats free, but a new role always costs.
+- **Free quotas.** A run makes 8-12 model calls and 5-15 job API requests. Caching makes
+  repeats free, but a new role always costs, and JSearch's 200 a month is the tightest.
 - **Paused runs live in memory.** A server restart loses them; a SQLite checkpointer is
   a one-line change.
 
