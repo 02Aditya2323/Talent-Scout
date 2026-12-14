@@ -17,6 +17,7 @@ PayPeriod = Literal["year", "month", "hour"]
 
 class Posting(BaseModel):
     id: str
+    source: Literal["adzuna", "jsearch"] = "adzuna"
     title: str
     company: str | None = None
     location: str = ""
@@ -25,9 +26,11 @@ class Posting(BaseModel):
     url: str = ""
     salary_min: float | None = None
     salary_max: float | None = None
-    salary_predicted: bool = False
+    salary_period: str | None = None  # when the source states it
+    salary_predicted: bool = False  # Adzuna's own estimate, not the employer's figure
     contract_time: str | None = None
     contract_type: str | None = None
+    remote: bool = False
     query: str = ""
 
 
@@ -70,7 +73,7 @@ class RequestAssessment(BaseModel):
 
 
 class SearchPlan(BaseModel):
-    titles: list[str] = Field(description="2-5 job title variants employers actually use.")
+    titles: list[str] = Field(description="2-3 job title variants employers actually use.")
     location: str = Field(
         description="Adzuna 'where' value. Empty string searches the whole country."
     )
@@ -93,8 +96,14 @@ class PostingTags(BaseModel):
     skills: list[str] = Field(
         default_factory=list, description="Skills and tools the posting asks for."
     )
-    pay_period: Literal["year", "month", "day", "hour", "unknown"] = Field(
+    pay_period: Literal["year", "month", "week", "day", "hour", "unknown"] = Field(
         default="unknown", description="Pay period the text states for its salary, if any."
+    )
+    pay_min: float | None = Field(
+        default=None, description="Lowest salary the text states, as a plain number. Null if none."
+    )
+    pay_max: float | None = Field(
+        default=None, description="Highest salary the text states, as a plain number. Null if none."
     )
 
 
@@ -173,6 +182,7 @@ class RunNotes(BaseModel):
     postings_analysed: int
     postings_relevant: int
     market_total: int
+    sources: list[str]
     searches: list[str]
     retries: int
     assumptions: list[str]

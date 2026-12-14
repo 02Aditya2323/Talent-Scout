@@ -19,14 +19,25 @@ from .schemas import (
 )
 from .stats import Market
 
+CITY_ALIASES = {
+    "bengaluru": "bangalore",
+    "bombay": "mumbai",
+    "gurugram": "gurgaon",
+    "new delhi": "delhi",
+    "madras": "chennai",
+    "new york city": "new york",
+}
+
 
 def _norm(text: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
 
 
 def fingerprint(posting: Posting) -> str:
-    """Same job, same employer, same place: one posting, whichever board it came from."""
-    return "|".join((_norm(posting.title), _norm(posting.company), _norm(posting.location)))
+    """Same job, same employer, same city: one posting, whichever board or API it came from."""
+    city = _norm(posting.location.split(",")[0])
+    city = CITY_ALIASES.get(city, city)
+    return "|".join((_norm(posting.title), _norm(posting.company), city))
 
 
 def merge_postings(old: dict[str, Posting], new: dict[str, Posting]) -> dict[str, Posting]:
@@ -57,7 +68,8 @@ class ScoutState(TypedDict, total=False):
     fetched: Annotated[int, operator.add]  # raw count before dedupe
     market_total: int  # Adzuna's total match count across searches (max per search)
     searches: Annotated[list[str], operator.add]  # one line per tool call, for run notes
-    candidates: list[str]  # ids of postings that pass the title filter
+    sources: list[str]  # job APIs that returned ads on this run
+    candidates: list[str]  # ids that pass the title filter, kept across retries
     fetch_failed: bool  # every call failed with a non-retryable error (e.g. bad API key)
     # Analyse
     tags: Annotated[dict[str, PostingTags], merge_dicts]  # LLM tags per posting, from batches
@@ -76,6 +88,7 @@ class BatchInput(TypedDict):
 
     batch_id: int
     role: str
+    titles: list[str]
     postings: list[Posting]
 
 

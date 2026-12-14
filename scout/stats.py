@@ -12,11 +12,12 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel
 
-from .pay import annual_pay, per_period
+from .pay import annual_pay, per_period, with_text_pay
 from .schemas import Confidence, Fact, Outlook, PayPeriod, Posting, PostingTags, SalaryBand
 from .skills import count_skills
 
 HIGH, MEDIUM = 30, 10
+MIN_BAND = 5  # postings that state pay before a salary band is recommended
 TOP_SKILLS = 8
 REMOTE = re.compile(r"\b(remote|hybrid|work from home|wfh)\b", re.I)
 
@@ -81,12 +82,10 @@ def analyse_market(
             )
         )
 
-    add(
-        "Demand",
-        f"{n} relevant postings analysed from the last {window_days} days; "
-        f"Adzuna lists {market_total:,} ads matching the search",
-        ids,
-    )
+    volume_text = f"{n} relevant postings analysed from the last {window_days} days"
+    if market_total:
+        volume_text += f"; Adzuna lists {market_total:,} ads matching the search"
+    add("Demand", volume_text, ids)
     if not n:
         return Market(
             facts=facts,
@@ -121,8 +120,10 @@ def analyse_market(
     # Compensation
     paid: list[tuple[str, float]] = []
     for p in postings:
-        stated = tags[p.id].pay_period if p.id in tags else "unknown"
-        if (annual := annual_pay(p, currency, stated)) is not None:
+        tag = tags.get(p.id)
+        if tag:
+            p = with_text_pay(p, tag.pay_min, tag.pay_max)
+        if (annual := annual_pay(p, currency, tag.pay_period if tag else "unknown")) is not None:
             paid.append((p.id, per_period(annual * fx, period)))
     pay_ids = [pid for pid, _ in paid]
     shown = display_currency or currency
@@ -139,15 +140,16 @@ def analyse_market(
         confidence = by_count(len(paid))
         if spread > 0.6:
             confidence = downgrade(confidence)
-        band = SalaryBand(
-            currency=shown,
-            period=period,
-            low=p25,
-            median=median,
-            high=p75,
-            postings_with_pay=len(paid),
-            disclosed_share=round(len(paid) / n, 3),
-        )
+        if len(paid) >= MIN_BAND:  # fewer than this is a data point, not a band to recommend
+            band = SalaryBand(
+                currency=shown,
+                period=period,
+                low=p25,
+                median=median,
+                high=p75,
+                postings_with_pay=len(paid),
+                disclosed_share=round(len(paid) / n, 3),
+            )
         add(
             "Salary",
             f"median {money(median, shown)} per {period}; "
@@ -172,7 +174,7 @@ def analyse_market(
             f"{pct(len(full_time), n)}% full-time, {pct(len(contract), n)}% fixed-term contract",
             ids,
         )
-    remote = [p.id for p in postings if REMOTE.search(f"{p.title} {p.description}")]
+    remote = [p.id for p in postings if p.remote or REMOTE.search(f"{p.title} {p.description}")]
     add("Work mode", f"{pct(len(remote), n)}% mention remote or hybrid work", ids)
 
     # Skills
@@ -212,8 +214,13 @@ def outlook(
     for the profile. 0-1 is Favourable, 2-3 Competitive, 4-5 Hard to fill.
     """
     volume = 2 if market_total >= 1000 else 1 if market_total >= 200 else 0
+    volume_text = (
+        f"{market_total:,} live ads match the search"
+        if market_total
+        else "total ad volume unknown (Adzuna gave no count)"
+    )
     checks = [
-        (volume, f"{market_total:,} live ads match the search"),
+        (volume, volume_text),
         (int(fresh_share >= 0.4), f"{fresh_share:.0%} of postings are under a week old"),
         (int(employers >= 30), f"{employers} different employers are hiring"),
         (int(senior_share >= 0.5), f"{senior_share:.0%} of roles are senior or lead"),
