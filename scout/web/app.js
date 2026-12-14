@@ -410,20 +410,27 @@ function showEvidence(ids, source) {
     .map((id) => facts[id])
     .filter(Boolean)
     .map((f) => {
-      const ads = f.posting_ids.slice(0, 8).map((id) => postings[id]).filter(Boolean);
-      const more = f.postings - ads.length;
+      const ads = f.posting_ids.map((id) => postings[id]).filter(Boolean);
+      const hidden = Math.max(ads.length - 8, 0);
       return `<div class="fact ${f.confidence}">
         <p class="fact-label">${escape(f.label.replace("Skill: ", "Skill · "))}</p>
         <p class="fact-value">${escape(f.value)}</p>
         <p class="fact-meta">${bars(f.confidence)} ${f.confidence} confidence · ${f.postings} postings</p>
         <ul class="ads">${ads
-          .map((p) => `<li><a href="${escape(p.url)}" target="_blank" rel="noopener">${escape(p.title)}</a>
+          .map((p, i) => `<li${i >= 8 ? " hidden" : ""}><a href="${escape(p.url)}" target="_blank" rel="noopener">${escape(p.title)}</a>
             <span>${escape(p.company || "Employer not named")} · ${escape(p.location)}</span>
             <span class="src ${p.source === "Adzuna" ? "az" : "gj"}">${escape(p.source)}</span></li>`)
-          .join("")}${more > 0 ? `<li class="more">and ${more} more postings</li>` : ""}</ul>
+          .join("")}</ul>
+        ${hidden ? `<button type="button" class="show-all">Show all ${ads.length} postings</button>` : ""}
       </div>`;
     })
     .join("");
+  evidence.querySelectorAll(".show-all").forEach((button) => {
+    button.onclick = () => {
+      button.previousElementSibling.querySelectorAll("li[hidden]").forEach((li) => (li.hidden = false));
+      button.remove();
+    };
+  });
   if (matchMedia("(max-width: 1180px)").matches) evidence.scrollIntoView({ behavior: "smooth" });
 }
 

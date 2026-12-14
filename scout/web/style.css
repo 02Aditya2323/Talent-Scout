@@ -398,6 +398,16 @@ button.tile.picked .value, button.tile.picked .label { color: #fff; }
 .src.az { background: var(--search-tint); color: #0e7490; }
 .src.gj { background: var(--plan-tint); color: #1d4ed8; }
 .more { color: var(--muted); }
+.show-all {
+  width: 100%;
+  margin-top: 8px;
+  border: 2px solid var(--ink);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-weight: 700;
+}
+.show-all:hover { background: var(--ink); color: #fff; }
 
 /* ---- Smaller screens ----------------------------------------------------------------- */
 
