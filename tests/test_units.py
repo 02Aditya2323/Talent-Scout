@@ -3,9 +3,10 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from scout import adzuna
+from scout import adzuna, http, jsearch
+from scout.http import ApiError, CachedClient
 from scout.nodes import insight_problems, looks_relevant
-from scout.pay import annual_pay, guess_period
+from scout.pay import annual_pay, guess_period, stated_in, with_text_pay
 from scout.schemas import Fact, InsightDraft, Posting, PostingTags, SearchPlan
 from scout.skills import count_skills
 from scout.state import merge_postings
@@ -108,6 +109,7 @@ def test_confidence_follows_posting_counts():
 def test_dedupe_reducer_merges_reposts_across_boards():
     a = posting(1, title="Data Analyst")
     b = posting(2, title="Data  analyst ")  # same job, another board's id and spacing
+    b.location = "Bengaluru, Karnataka, India"  # and the city's other name
     c = posting(3, title="Data Engineer")
     merged = merge_postings({}, {"a": a})
     merged = merge_postings(merged, {"b": b, "c": c})
@@ -150,7 +152,11 @@ def test_grounding_check_rejects_invented_numbers():
     assert insight_problems(InsightDraft(text="Pay is high.", fact_ids=["F9"]), facts)
 
 
-def test_adzuna_retries_rate_limits_then_succeeds(monkeypatch):
+def mocked(handler) -> CachedClient:
+    return CachedClient("Test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_client_retries_rate_limits_then_succeeds(monkeypatch):
     responses = iter(
         [
             httpx.Response(429),
@@ -158,20 +164,80 @@ def test_adzuna_retries_rate_limits_then_succeeds(monkeypatch):
             httpx.Response(200, json={"count": 0, "results": []}),
         ]
     )
-    client = httpx.Client(transport=httpx.MockTransport(lambda _: next(responses)))
-    monkeypatch.setattr(adzuna.time, "sleep", lambda _: None)
-    assert adzuna.Adzuna("id", "key", client=client, retries=3).search("in", "analyst") == (0, [])
+    monkeypatch.setattr(http.time, "sleep", lambda _: None)
+    api = adzuna.Adzuna("id", "key", http=mocked(lambda _: next(responses)))
+    assert api.search("in", "analyst") == (0, [])
 
 
-def test_adzuna_does_not_retry_auth_errors(monkeypatch):
+def test_client_does_not_retry_auth_errors():
     calls = []
-    client = httpx.Client(
-        transport=httpx.MockTransport(lambda r: calls.append(r) or httpx.Response(401))
-    )
-    with pytest.raises(adzuna.AdzunaError) as err:
-        adzuna.Adzuna("id", "key", client=client).search("in", "analyst")
+    api = adzuna.Adzuna("id", "key", http=mocked(lambda r: calls.append(r) or httpx.Response(401)))
+    with pytest.raises(ApiError) as err:
+        api.search("in", "analyst")
     assert not err.value.retryable and len(calls) == 1
 
 
+def test_api_keys_never_reach_the_cache_key(tmp_path):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"status": "OK", "data": {"jobs": []}})
+
+    client = CachedClient("Test", httpx.Client(transport=httpx.MockTransport(handler)), tmp_path)
+    jsearch.JSearch("secret-key", http=client).search("us", "nurse", "Austin")
+    jsearch.JSearch("secret-key", http=client).search("us", "nurse", "Austin")
+    assert len(seen) == 1  # second call served from cache
+    assert seen[0].headers["x-api-key"] == "secret-key"
+    assert "secret-key" not in "".join(f.read_text() + f.name for f in tmp_path.iterdir())
+
+
+def test_jsearch_rows_carry_their_pay_period():
+    raw = {
+        "job_id": "abc",
+        "job_title": "Nurse",
+        "employer_name": "Clinic",
+        "job_city": "Austin",
+        "job_state": "Texas",
+        "job_posted_at_datetime_utc": "2026-12-10T00:00:00.000Z",
+        "job_description": "Needs BLS.",
+        "job_highlights": {"Qualifications": ["RN license"]},
+        "job_min_salary": 40,
+        "job_max_salary": 50,
+        "job_salary_period": "HOUR",
+        "job_employment_types": ["FULLTIME"],
+    }
+    p = jsearch.parse(raw, "nurse")
+    assert (p.id, p.location, p.salary_period) == ("js-abc", "Austin, Texas", "hour")
+    assert p.description.startswith("RN license")
+    assert annual_pay(p, "USD") == 45 * 2080
+    assert jsearch.parse({"job_id": "x"}, "q") is None
+
+
 def test_malformed_rows_are_dropped():
-    assert adzuna._parse({"id": 1, "title": "x"}, "q") is None
+    assert adzuna.parse({"id": 1, "title": "x"}, "q") is None
+
+
+@pytest.mark.parametrize(
+    ("amount", "text", "found"),
+    [
+        (120_000, "Pay: $120,000 - $150,000 a year", True),
+        (150_000, "Salary $120K-$150K", True),
+        (1_200_000, "CTC 12-18 LPA", True),
+        (1_800_000, "12 to 18 lakh per annum", True),
+        (45, "$45/hr", True),
+        (130_000, "Salary $120K-$150K", False),  # a figure the ad never states
+        (12_000, "We have 120,000 users", False),
+    ],
+)
+def test_pay_read_from_text_must_appear_in_it(amount, text, found):
+    assert stated_in(amount, text) is found
+
+
+def test_text_pay_fills_only_missing_salaries():
+    ad = posting(1)
+    ad.description = "Compensation: $95,000 - $120,000 per year."
+    assert annual_pay(with_text_pay(ad, 95_000, 120_000), "USD", "year") == 107_500
+    assert with_text_pay(ad, 99_000, 120_000).salary_min is None  # invented figure dropped
+    stated = posting(2, lo=80_000, hi=90_000)
+    assert with_text_pay(stated, 1, 2).salary_min == 80_000

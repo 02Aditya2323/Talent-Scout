@@ -21,9 +21,10 @@ def run_to_end(scout: Scout, request: str, answers=(), context=None, thread="t1"
         events = scout.run(thread, resume=reply, context=context)
 
 
-def test_clear_request_skips_clarify_and_pauses_for_plan(fake_model, fake_adzuna):
+def test_clear_request_skips_clarify_and_pauses_for_plan(fake_model, fake_adzuna, fake_jsearch):
     fake_model()
     fake_adzuna(per_query=60)
+    fake_jsearch()
     pauses, done = run_to_end(Scout(store=InMemoryStore()), "Data Analyst, Bangalore")
 
     assert [p["kind"] for p in pauses] == ["review_plan"]
@@ -148,3 +149,30 @@ def test_preferences_persist_across_runs(fake_model, fake_adzuna):
     run_to_end(scout, "Data Analyst, Bangalore", context=ctx, thread="b")
 
     assert '"currency": "USD"' in prefs_seen[1]
+
+
+def test_both_sources_merge_and_duplicates_count_once(fake_model, fake_adzuna, fake_jsearch):
+    model = fake_model()
+    model.tools = ["search_adzuna", "search_google_jobs"]
+    fake_adzuna(per_query=40)
+    fake_jsearch(per_query=20, same_as_adzuna=True)  # the same 20 jobs, seen on Google
+    _, done = run_to_end(Scout(store=InMemoryStore()), "Data Analyst, Bangalore")
+
+    notes = done["brief"]["run_notes"]
+    assert notes["sources"] == ["Adzuna", "Google Jobs"]
+    assert notes["postings_fetched"] == 2 * (40 + 20)
+    assert notes["postings_unique"] == 2 * 40
+
+
+def test_one_source_failing_does_not_stop_the_run(fake_model, fake_adzuna, fake_jsearch):
+    model = fake_model()
+    model.tools = ["search_adzuna", "search_google_jobs"]
+    fake_adzuna(status=403)  # e.g. trial calls used up
+    fake_jsearch(per_query=20)
+    _, done = run_to_end(Scout(store=InMemoryStore()), "Data Analyst, Bangalore")
+
+    notes = done["brief"]["run_notes"]
+    assert notes["sources"] == ["Google Jobs"]
+    assert any("failed (Adzuna returned HTTP 403)" in s for s in notes["searches"])
+    band = done["brief"]["recommendations"]["salary_band"]
+    assert band["median"] == 60_000 * 12  # monthly pay from Google Jobs, shown per year

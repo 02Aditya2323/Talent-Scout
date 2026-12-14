@@ -1,4 +1,4 @@
-"""Offline fakes: a scripted model and a mocked Adzuna, so the whole graph runs without keys."""
+"""Offline fakes: a scripted model and mocked job APIs, so the whole graph runs without keys."""
 
 import re
 from datetime import UTC, datetime, timedelta
@@ -7,7 +7,8 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage
 
-from scout import adzuna, nodes, tools
+from scout import adzuna, http, jsearch, nodes, tools
+from scout.http import CachedClient
 from scout.schemas import (
     BatchAnalysis,
     BriefDraft,
@@ -47,7 +48,7 @@ class FakeAdzuna:
         self.calls.append(request.url)
         if self.status != 200:
             return httpx.Response(self.status)
-        what = request.url.params["what"]
+        what = request.url.params["title_only"]
         page = int(request.url.path.rsplit("/", 1)[-1])
         offset = (sum(map(ord, what)) % 50) * 1000  # distinct ids per title
         start = (page - 1) * 50
@@ -62,11 +63,56 @@ class FakeAdzuna:
 def fake_adzuna(monkeypatch):
     def install(**kwargs) -> FakeAdzuna:
         fake = FakeAdzuna(**kwargs)
+        transport = httpx.Client(transport=httpx.MockTransport(fake.handler))
         client = adzuna.Adzuna(
-            "id", "key", client=httpx.Client(transport=httpx.MockTransport(fake.handler)), retries=1
+            "id", "key", http=CachedClient("Adzuna", client=transport, retries=1)
         )
-        monkeypatch.setattr(tools, "client", lambda: client)
-        monkeypatch.setattr(adzuna.time, "sleep", lambda _: None)
+        monkeypatch.setattr(tools, "adzuna_client", lambda: client)
+        monkeypatch.setattr(http.time, "sleep", lambda _: None)
+        return fake
+
+    return install
+
+
+class FakeJSearch:
+    """Serves Google Jobs results; `same_as_adzuna` repeats Adzuna's jobs to test dedupe."""
+
+    def __init__(self, per_query: int = 20, same_as_adzuna: bool = False):
+        self.per_query, self.same, self.calls = per_query, same_as_adzuna, []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(request.url)
+        title = request.url.params["query"].split(" jobs")[0]
+        offset = (sum(map(ord, title)) % 50) * 1000 if self.same else 900_000
+        title = title.title()
+        jobs = [
+            {
+                "job_id": f"g{offset + i}",
+                "job_title": title,
+                "employer_name": f"Company {offset + i}",
+                "job_location": "Bangalore, Karnataka, India",
+                "job_posted_at_datetime_utc": NOW.isoformat().replace("+00:00", "Z"),
+                "job_description": "Full description naming SQL, Python and Tableau.",
+                "job_highlights": {"Qualifications": ["3+ years of SQL"]},
+                "job_apply_link": f"https://example.com/{i}",
+                "job_min_salary": 50_000,
+                "job_max_salary": 70_000,
+                "job_salary_period": "MONTH",
+                "job_employment_types": ["FULLTIME"],
+                "job_is_remote": i % 2 == 0,
+            }
+            for i in range(self.per_query)
+        ]
+        return httpx.Response(200, json={"status": "OK", "data": {"jobs": jobs}})
+
+
+@pytest.fixture
+def fake_jsearch(monkeypatch):
+    def install(**kwargs) -> FakeJSearch:
+        fake = FakeJSearch(**kwargs)
+        transport = httpx.Client(transport=httpx.MockTransport(fake.handler))
+        client = jsearch.JSearch("key", http=CachedClient("JSearch", client=transport, retries=1))
+        monkeypatch.setattr(tools, "jsearch_client", lambda: client)
         return fake
 
     return install
@@ -91,7 +137,7 @@ def default_plan(_messages) -> SearchPlan:
 
 
 def tag_batch(messages) -> BatchAnalysis:
-    ids = re.findall(r"^\[(\w+)\]", messages[-1].content, re.M)
+    ids = re.findall(r"^\[([\w=-]+)\]", messages[-1].content, re.M)
     return BatchAnalysis(
         postings=[
             PostingTags(id=i, relevant=True, seniority="mid", skills=SKILLS[n % 3])
@@ -115,6 +161,7 @@ class FakeModel:
     def __init__(self, responders: dict):
         self.responders = responders
         self.seen: dict[type, int] = {}
+        self.tools = ["search_adzuna"]  # which tools the fake "chooses" per title
 
     def structured(self, schema):
         model = self
@@ -127,12 +174,16 @@ class FakeModel:
         return Runnable()
 
     def with_tools(self, _tools):
+        model = self
+
         class Runnable:
             def invoke(self, messages):
-                titles = re.findall(r'"titles": \[(.*?)\]', messages[0].content, re.S)[0]
+                block = re.findall(r'"titles": \[(.*?)\]', messages[0].content, re.S)[0]
+                titles = re.findall(r'"([^"]+)"', block)
                 calls = [
-                    {"name": "search_jobs", "id": f"c{i}", "args": {"title": t, "pages": 2}}
-                    for i, t in enumerate(re.findall(r'"([^"]+)"', titles))
+                    {"name": name, "id": f"{name}-{t}", "args": {"title": t, "max_ads": 100}}
+                    for t in titles
+                    for name in model.tools
                 ]
                 return AIMessage(content="", tool_calls=calls)
 
