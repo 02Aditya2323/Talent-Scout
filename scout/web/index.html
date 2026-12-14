@@ -6,87 +6,73 @@
   <title>Talent Market Scout</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
-  <aside class="rail">
-    <header class="brand">
-      <span class="mark" aria-hidden="true"></span>
-      <div>
-        <h1>Talent Market Scout</h1>
-        <p>A market brief from live job ads, with every number traced to the ads behind it.</p>
+<body data-view="home">
+  <div class="shell">
+    <aside class="rail">
+      <header class="brand">
+        <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>Talent Market Scout</span>
+      </header>
+
+      <div class="hero-copy">
+        <h1>Know the market before you write the job ad.</h1>
+        <p>Describe the role. Scout asks what it needs, searches live job boards, and hands you a
+          brief where every number opens the ads behind it.</p>
       </div>
-    </header>
 
-    <form id="start" class="ask">
-      <label for="request">Who are you hiring, and where?</label>
-      <div class="ask-row">
-        <input id="request" placeholder="Data Analyst, Bangalore" autocomplete="off" required>
-        <button type="submit" id="go">Scout</button>
+      <form id="start" class="ask">
+        <label for="request" class="sr-only">Role and location</label>
+        <div class="ask-box">
+          <input id="request" placeholder="Data Analyst, Bangalore" autocomplete="off" required>
+          <button type="submit" id="go">Scout the market</button>
+        </div>
+        <div class="examples" aria-label="Try an example">
+          <button type="button" class="chip">Data Analyst, Bangalore</button>
+          <button type="button" class="chip">Engineer, Texas</button>
+          <button type="button" class="chip">Registered Nurse, London, pay in USD</button>
+        </div>
+        <details class="settings">
+          <summary>Run settings</summary>
+          <label class="check"><input type="checkbox" id="review" checked> Let me approve the search plan</label>
+          <label class="check">Remember preferences as <input id="user" value="default" size="10"></label>
+        </details>
+      </form>
+
+      <div id="mini" class="mini"></div>
+      <ol id="log" class="log" aria-live="polite"></ol>
+    </aside>
+
+    <main class="stage">
+      <section id="flow" class="flow-card">
+        <div class="flow-head">
+          <div>
+            <p class="phase-name" id="phase">How Scout works</p>
+            <p class="phase-detail" id="phase-detail">Each box is a step in the agent's graph. Dashed lines are decisions it makes; yellow steps are where it asks you.</p>
+          </div>
+          <ul class="phases" aria-label="Phases">
+            <li data-phase="understand">Understand</li>
+            <li data-phase="plan">Plan</li>
+            <li data-phase="search">Search</li>
+            <li data-phase="read">Read</li>
+            <li data-phase="measure">Measure</li>
+            <li data-phase="write">Write</li>
+          </ul>
+        </div>
+        <div id="graph" class="graph"></div>
+        <div id="pause" class="pause"></div>
+      </section>
+
+      <div class="report">
+        <article id="brief" class="brief" hidden></article>
+        <aside id="evidence" class="evidence" aria-live="polite" hidden></aside>
       </div>
-      <div class="examples" aria-label="Examples">
-        <button type="button" class="chip">Data Analyst, Bangalore</button>
-        <button type="button" class="chip">Engineer, Texas</button>
-        <button type="button" class="chip">Registered Nurse, London, pay in USD</button>
-      </div>
-      <details class="settings">
-        <summary>Run settings</summary>
-        <label class="check"><input type="checkbox" id="review" checked> Let me approve the search plan</label>
-        <label class="field">Saved preferences for <input id="user" value="default" size="12"></label>
-      </details>
-    </form>
+    </main>
+  </div>
 
-    <ol id="steps" class="timeline" aria-live="polite"></ol>
-    <div id="pause"></div>
-  </aside>
-
-  <main id="stage">
-    <section id="empty" class="empty">
-      <h2>Your brief will appear here</h2>
-      <p>Ask for a role and a place. The agent asks if anything is unclear, shows you its search
-        plan, reads the postings and writes a brief a client can act on.</p>
-      <ul class="anatomy">
-        <li><b>Open roles</b> how many, how fresh, who is hiring</li>
-        <li><b>Pay</b> median and middle 50%, from ads that state it</li>
-        <li><b>Skills</b> what employers ask for, counted once per ad</li>
-        <li><b>Outlook</b> favourable, competitive or hard to fill, and why</li>
-      </ul>
-    </section>
-    <article id="brief" class="brief" hidden></article>
-    <aside id="margin" class="margin" aria-live="polite"></aside>
-  </main>
-
-  <template id="clarify-tpl">
-    <form class="pause-card">
-      <h3>A quick question before I search</h3>
-      <div class="questions"></div>
-      <button type="submit" class="primary">Continue</button>
-    </form>
-  </template>
-
-  <template id="plan-tpl">
-    <form class="pause-card">
-      <h3>Search plan</h3>
-      <p class="rationale"></p>
-      <fieldset>
-        <legend>Job titles</legend>
-        <div class="tokens" data-field="titles"></div>
-      </fieldset>
-      <div class="grid2">
-        <label class="field">Location <input name="location" placeholder="whole country"></label>
-        <label class="field">Country <input name="country" maxlength="2"></label>
-        <label class="field">Posted in the last <span class="inline"><input name="max_days_old" type="number" min="7" max="90"> days</span></label>
-        <label class="field">Aim for <span class="inline"><input name="target_postings" type="number" min="30" max="300"> ads</span></label>
-      </div>
-      <fieldset>
-        <legend>Leave out ads mentioning</legend>
-        <div class="tokens" data-field="exclude"></div>
-      </fieldset>
-      <button type="submit" class="primary">Search with this plan</button>
-    </form>
-  </template>
-
+  <script src="/static/graph.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
