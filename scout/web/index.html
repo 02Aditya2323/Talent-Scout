@@ -4,59 +4,86 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Talent Market Scout</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <h1>Talent Market Scout</h1>
-    <p>Turns a hiring request into a market brief built from live job postings.</p>
-  </header>
+  <aside class="rail">
+    <header class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div>
+        <h1>Talent Market Scout</h1>
+        <p>A market brief from live job ads, with every number traced to the ads behind it.</p>
+      </div>
+    </header>
 
-  <main>
-    <section class="panel" id="left">
-      <form id="start">
-        <label for="request">Hiring request</label>
-        <input id="request" placeholder="e.g. Data Analyst, Bangalore" autocomplete="off" required>
-        <div class="examples">
-          <button type="button" class="chip">Data Analyst, Bangalore</button>
-          <button type="button" class="chip">Engineer, Texas</button>
-          <button type="button" class="chip">Senior Rust developer, Zurich, pay in USD</button>
-        </div>
-        <div class="row">
-          <label class="inline"><input type="checkbox" id="review" checked> Review the plan before searching</label>
-          <label class="inline">User <input id="user" value="default" size="10"></label>
-        </div>
-        <button type="submit" id="go">Scout the market</button>
-      </form>
+    <form id="start" class="ask">
+      <label for="request">Who are you hiring, and where?</label>
+      <div class="ask-row">
+        <input id="request" placeholder="Data Analyst, Bangalore" autocomplete="off" required>
+        <button type="submit" id="go">Scout</button>
+      </div>
+      <div class="examples" aria-label="Examples">
+        <button type="button" class="chip">Data Analyst, Bangalore</button>
+        <button type="button" class="chip">Engineer, Texas</button>
+        <button type="button" class="chip">Registered Nurse, London, pay in USD</button>
+      </div>
+      <details class="settings">
+        <summary>Run settings</summary>
+        <label class="check"><input type="checkbox" id="review" checked> Let me approve the search plan</label>
+        <label class="field">Saved preferences for <input id="user" value="default" size="12"></label>
+      </details>
+    </form>
 
-      <ol id="steps"></ol>
-      <div id="pause"></div>
+    <ol id="steps" class="timeline" aria-live="polite"></ol>
+    <div id="pause"></div>
+  </aside>
+
+  <main id="stage">
+    <section id="empty" class="empty">
+      <h2>Your brief will appear here</h2>
+      <p>Ask for a role and a place. The agent asks if anything is unclear, shows you its search
+        plan, reads the postings and writes a brief a client can act on.</p>
+      <ul class="anatomy">
+        <li><b>Open roles</b> how many, how fresh, who is hiring</li>
+        <li><b>Pay</b> median and middle 50%, from ads that state it</li>
+        <li><b>Skills</b> what employers ask for, counted once per ad</li>
+        <li><b>Outlook</b> favourable, competitive or hard to fill, and why</li>
+      </ul>
     </section>
-
-    <section class="panel" id="brief" hidden></section>
+    <article id="brief" class="brief" hidden></article>
+    <aside id="margin" class="margin" aria-live="polite"></aside>
   </main>
 
   <template id="clarify-tpl">
-    <form class="card pause">
-      <h3>A few questions first</h3>
+    <form class="pause-card">
+      <h3>A quick question before I search</h3>
       <div class="questions"></div>
-      <button type="submit">Continue</button>
+      <button type="submit" class="primary">Continue</button>
     </form>
   </template>
 
   <template id="plan-tpl">
-    <form class="card pause">
+    <form class="pause-card">
       <h3>Search plan</h3>
-      <p class="muted rationale"></p>
-      <label>Job titles (comma separated) <input name="titles"></label>
-      <label>Location (empty = whole country) <input name="location"></label>
-      <div class="row">
-        <label>Country <input name="country" size="3"></label>
-        <label>Days back <input name="max_days_old" type="number" min="7" max="90"></label>
-        <label>Target postings <input name="target_postings" type="number" min="30" max="300"></label>
+      <p class="rationale"></p>
+      <fieldset>
+        <legend>Job titles</legend>
+        <div class="tokens" data-field="titles"></div>
+      </fieldset>
+      <div class="grid2">
+        <label class="field">Location <input name="location" placeholder="whole country"></label>
+        <label class="field">Country <input name="country" maxlength="2"></label>
+        <label class="field">Posted in the last <span class="inline"><input name="max_days_old" type="number" min="7" max="90"> days</span></label>
+        <label class="field">Aim for <span class="inline"><input name="target_postings" type="number" min="30" max="300"> ads</span></label>
       </div>
-      <label>Exclude words <input name="exclude"></label>
-      <button type="submit">Approve and search</button>
+      <fieldset>
+        <legend>Leave out ads mentioning</legend>
+        <div class="tokens" data-field="exclude"></div>
+      </fieldset>
+      <button type="submit" class="primary">Search with this plan</button>
     </form>
   </template>
 

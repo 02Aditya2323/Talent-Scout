@@ -108,5 +108,5 @@ def describe(node: str, u: dict) -> str:
             else "Grounding check passed"
         )
     if node == "finish":
-        return "Brief ready"
+        return "Saved as JSON and Markdown"
     return node

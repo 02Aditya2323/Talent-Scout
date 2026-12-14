@@ -77,7 +77,13 @@ def postings(thread_id: str):
     """The postings behind the brief, so every fact can be traced to real ads."""
     found = scout.values(thread_id).get("postings", {})
     return {
-        p.id: {"title": p.title, "company": p.company, "location": p.location, "url": p.url}
+        p.id: {
+            "title": p.title,
+            "company": p.company,
+            "location": p.location,
+            "url": p.url,
+            "source": "Google Jobs" if p.source == "jsearch" else "Adzuna",
+        }
         for p in found.values()
     }
 
