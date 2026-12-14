@@ -252,3 +252,17 @@ def test_every_key_is_tried_before_a_weaker_model(monkeypatch):
     monkeypatch.setattr(llm, "MODELS", ["lite", "flash"])
     assert llm.api_keys() == ["k1", "k2"]
     assert llm.targets() == [("lite", 0), ("lite", 1), ("flash", 0), ("flash", 1)]
+
+
+def test_unwritable_cache_does_not_break_a_search(tmp_path):
+    blocked = tmp_path / "ro"
+    blocked.mkdir()
+    blocked.chmod(0o500)
+    ok = httpx.Response(200, json={"status": "OK", "data": {"jobs": []}})
+    client = CachedClient(
+        "Test", httpx.Client(transport=httpx.MockTransport(lambda _: ok)), blocked / "c"
+    )
+    try:
+        assert jsearch.JSearch("k", http=client).search("us", "nurse") == []
+    finally:
+        blocked.chmod(0o700)

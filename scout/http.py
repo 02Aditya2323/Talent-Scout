@@ -65,9 +65,13 @@ class CachedClient:
         return None
 
     def _write_cache(self, key: str, data: dict) -> None:
-        if self.cache_dir:
+        if not self.cache_dir:
+            return
+        try:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
             (self.cache_dir / f"{key}.json").write_text(json.dumps(data))
+        except OSError:
+            pass  # a read-only disk only costs the cache, never the search
 
 
 def cache_dir(source: str) -> Path | None:
