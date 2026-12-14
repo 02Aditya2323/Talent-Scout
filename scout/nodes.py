@@ -11,7 +11,8 @@ from langgraph.types import Send, interrupt
 
 from . import prompts
 from .adzuna import CURRENCY
-from .llm import FALLBACK, PRIMARY, structured, with_tools
+from .llm import describe as model_names
+from .llm import structured, with_tools
 from .pay import fx_rate
 from .report import render_markdown
 from .schemas import (
@@ -32,16 +33,17 @@ from .schemas import (
 from .skills import key as skill_key
 from .state import BatchInput, ScoutContext, ScoutState, fingerprint, merge_postings
 from .stats import HIGH, Market, analyse_market, lowest
-from .tools import search_jobs
+from .tools import TOOLS
 
 MAX_CLARIFY_ROUNDS = 2  # then proceed on stated assumptions
 MAX_FETCH_ATTEMPTS = 3  # the first search plus two broadenings
 ENOUGH_POSTINGS = HIGH  # the same bar a finding needs for High confidence
-MAX_TOOL_CALLS = 5  # per attempt; keeps a run inside Adzuna's 25 requests a minute
+MAX_TOOL_CALLS = 6  # per attempt; keeps a run inside both APIs' per-minute limits
 MAX_ANALYSED = 400
-BATCH_SIZE = 50
+BATCH_SIZE = 25  # full ads run ~2,500 characters; smaller batches answer well inside timeouts
 MAX_DRAFTS = 2
 PREFS = "prefs"
+SOURCE_NAMES = {"adzuna": "Adzuna", "jsearch": "Google Jobs"}
 
 
 def dump(model) -> str:
@@ -170,7 +172,7 @@ def fetch(state: ScoutState) -> dict:
     )
     notes = []
     try:
-        reply = with_tools([search_jobs]).invoke(
+        reply = with_tools(TOOLS).invoke(
             [SystemMessage(prompt), HumanMessage("Run the searches now.")]
         )
         calls = reply.tool_calls
@@ -179,15 +181,11 @@ def fetch(state: ScoutState) -> dict:
         notes.append(
             f"Tool-calling model failed ({exc.__class__.__name__}); used one search per title"
         )
-    if not calls:
-        calls = [
-            {
-                "name": "search_jobs",
-                "id": f"default-{attempt}-{i}",
-                "args": {"title": t, "pages": 2},
-            }
-            for i, t in enumerate(p.titles)
-        ]
+    if not calls:  # one count from Adzuna, detail from Google Jobs for each title
+        calls = [{"name": "search_adzuna", "args": {"title": p.titles[0]}}]
+        calls += [{"name": "search_google_jobs", "args": {"title": t}} for t in p.titles]
+        for i, call in enumerate(calls):
+            call["id"] = f"default-{attempt}-{i}"
     for call in calls[:MAX_TOOL_CALLS]:
         call["args"].setdefault("location", p.location)
         call["args"].setdefault("max_days_old", p.max_days_old)
@@ -206,7 +204,7 @@ def looks_relevant(title: str, p: SearchPlan) -> bool:
 
 
 def collect(state: ScoutState) -> dict:
-    """Read the tool results, dedupe, and count postings that look relevant."""
+    """Read the tool results, dedupe, and pick the postings worth tagging."""
     results: list[ToolMessage] = []
     for message in reversed(state["messages"]):
         if isinstance(message, AIMessage):
@@ -215,30 +213,28 @@ def collect(state: ScoutState) -> dict:
             results.append(message)
 
     new: dict[str, Posting] = {}
+    sources: set[str] = set()
     fetched, total, fatal = 0, state.get("market_total", 0), bool(results)
     for message in results:
         artifact = message.artifact or {}
         postings = artifact.get("postings", [])
         fetched += len(postings)
+        sources |= {SOURCE_NAMES[p.source] for p in postings}
         new.update({fingerprint(p): p for p in postings})
         total = max(total, artifact.get("total", 0))
         fatal = fatal and artifact.get("fatal", message.status == "error")
 
-    p, attempt = state["plan"], state["attempt"]
+    p = state["plan"]
     pool = merge_postings(state.get("postings", {}), new)
     ordered = sorted(pool.values(), key=lambda x: x.created, reverse=True)
-    candidates = [x.id for x in ordered if looks_relevant(x.title, p)]
+    earlier = set(state.get("candidates", []))
+    candidates = [x.id for x in ordered if x.id in earlier or looks_relevant(x.title, p)]
 
     notes = []
     if fatal and not pool:
         notes.append("The jobs API refused every search (check the API keys); no postings found")
-    elif len(candidates) < ENOUGH_POSTINGS and attempt >= MAX_FETCH_ATTEMPTS:
-        notes.append(
-            f"Only {len(candidates)} relevant postings after {attempt - 1} broadened searches; "
-            "findings rest on thin evidence"
-        )
     if len(candidates) > MAX_ANALYSED:
-        notes.append(f"Analysed the newest {MAX_ANALYSED} of {len(candidates)} relevant postings")
+        notes.append(f"Analysed the newest {MAX_ANALYSED} of {len(candidates)} matching postings")
         candidates = candidates[:MAX_ANALYSED]
 
     return {
@@ -246,6 +242,7 @@ def collect(state: ScoutState) -> dict:
         "fetched": fetched,
         "market_total": total,
         "searches": [m.content for m in results],
+        "sources": sorted(sources | set(state.get("sources", []))),
         "candidates": candidates,
         "fetch_failed": fatal and not pool,
         "notes": notes,
@@ -253,28 +250,58 @@ def collect(state: ScoutState) -> dict:
 
 
 def route_after_collect(state: ScoutState) -> str | list[Send]:
-    """Enough postings? If not, broaden (twice at most). Then fan out the analysis."""
-    enough = len(state["candidates"]) >= ENOUGH_POSTINGS
-    if not enough and not state["fetch_failed"] and state["attempt"] < MAX_FETCH_ATTEMPTS:
-        return "broaden"
+    """Fan out tagging, in parallel batches, for candidates not tagged on an earlier try."""
+    tagged = state.get("tags", {})
     by_id = {p.id: p for p in state["postings"].values()}
-    batch = [by_id[i] for i in state["candidates"]]
+    batch = [by_id[i] for i in state["candidates"] if i not in tagged]
     if not batch:
-        return "measure"
-    role = state["assessment"].role
+        return "tally"
+    a, p = state["assessment"], state["plan"]
     return [
         Send(
             "analyse_batch",
-            {"batch_id": i // BATCH_SIZE + 1, "role": role, "postings": batch[i : i + BATCH_SIZE]},
+            {
+                "batch_id": i // BATCH_SIZE + 1,
+                "role": a.role,
+                "titles": p.titles,
+                "postings": batch[i : i + BATCH_SIZE],
+            },
         )
         for i in range(0, len(batch), BATCH_SIZE)
     ]
 
 
+def relevant_ids(state: ScoutState) -> list[str]:
+    """Candidates the model confirmed. Untagged ones (a failed batch) are given the benefit."""
+    tags = state.get("tags", {})
+    return [i for i in state.get("candidates", []) if i not in tags or tags[i].relevant]
+
+
+def tally(state: ScoutState) -> dict:
+    """Join point after tagging: record why the search stops, if it stops short."""
+    found, attempt = len(relevant_ids(state)), state["attempt"]
+    if found < ENOUGH_POSTINGS and attempt >= MAX_FETCH_ATTEMPTS:
+        return {
+            "notes": [
+                f"Only {found} relevant postings after {attempt - 1} broadened searches; "
+                "findings rest on thin evidence"
+            ]
+        }
+    return {}
+
+
+def route_after_tally(state: ScoutState) -> str:
+    """Enough relevant postings? If not, broaden and fetch again, at most twice."""
+    enough = len(relevant_ids(state)) >= ENOUGH_POSTINGS
+    if enough or state["fetch_failed"] or state["attempt"] >= MAX_FETCH_ATTEMPTS:
+        return "measure"
+    return "broaden"
+
+
 def broaden(state: ScoutState) -> dict:
     current = state["plan"]
     prompt = prompts.BROADEN.format(
-        found=len(state["candidates"]),
+        found=len(relevant_ids(state)),
         needed=ENOUGH_POSTINGS,
         plan=dump(current),
         history="\n".join(state["searches"]),
@@ -313,9 +340,10 @@ def analyse_batch(batch: BatchInput) -> dict:
         f"[{p.id}] {p.title} | {p.company or 'unknown employer'} | {p.location}\n{p.description}"
         for p in postings
     )
+    system = prompts.ANALYSE.format(role=batch["role"], titles=", ".join(batch["titles"]))
     try:
         result: BatchAnalysis = structured(BatchAnalysis).invoke(
-            [SystemMessage(prompts.ANALYSE.format(role=batch["role"])), HumanMessage(text)]
+            [SystemMessage(system), HumanMessage(text)]
         )
     except Exception as exc:
         return {
@@ -340,7 +368,7 @@ def measure(state: ScoutState) -> dict:
     prefs = state.get("prefs") or {}
     tags = state.get("tags", {})
     by_id = {x.id: x for x in state.get("postings", {}).values()}
-    relevant = [by_id[i] for i in state.get("candidates", []) if i not in tags or tags[i].relevant]
+    relevant = [by_id[i] for i in relevant_ids(state)]
 
     currency = CURRENCY[p.country]
     wanted = (a.currency or prefs.get("currency") or currency).upper()
@@ -393,7 +421,8 @@ def write_brief(state: ScoutState) -> dict:
         f"{f.id} [{f.confidence}, {f.postings} postings] {f.label}: {f.value}" for f in market.facts
     )
     context = (
-        f"FACTS\n{facts}\n\nCandidate titles: {market.titles}\nTop skills: {market.skills}\n"
+        f"FACTS\n{facts}\n\nSearched titles: {state['plan'].titles}\n"
+        f"Most common posted titles: {market.titles}\nTop skills: {market.skills}\n"
         f"Outlook {market.outlook}, signals: {market.outlook_signals}"
     )
     if feedback := state.get("feedback"):
@@ -512,10 +541,11 @@ def finish(state: ScoutState, runtime: Runtime[ScoutContext]) -> dict:
             postings_analysed=len(state.get("candidates", [])),
             postings_relevant=relevant,
             market_total=state.get("market_total", 0),
+            sources=state.get("sources", []),
             searches=state.get("searches", []),
             retries=max(state.get("attempt", 1) - 1, 0),
             assumptions=list(dict.fromkeys(notes)),
-            model=f"{PRIMARY} (fallback {FALLBACK})",
+            model=model_names(),
         ),
         facts=market.facts,
     )
