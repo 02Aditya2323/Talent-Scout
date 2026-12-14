@@ -22,6 +22,9 @@ it never produces a figure.
 | Job data | [Adzuna](https://developer.adzuna.com) `/search` and [JSearch](https://www.openwebninja.com/api/jsearch) (Google for Jobs), both as `@tool`s |
 | App | FastAPI, streaming NDJSON, plain HTML/CSS/JS UI |
 | Quality | pytest (37 offline tests), ruff, Docker |
+## Architecture
+
+![Agent graph](docs/graph.png)
 
 ## Requirements coverage
 
@@ -41,11 +44,12 @@ it never produces a figure.
 | Parallel batch analysis with `Send` | `route_after_collect` → `analyse_batch` |
 | Retries and a fallback model on malformed output | [`scout/llm.py`](scout/llm.py) |
 | **Stretch** | |
-| Long-term memory with a LangGraph Store | `intake` reads and `finish` writes per-user currency, pay period and country |
+| Long-term memory with a LangGraph Store | `intake` reads and `finish` writes per-user currency, pay period and country | 
 
-## Architecture
 
-![Agent graph](docs/graph.png)
+
+
+
 
 | Node | Job |
 |---|---|
@@ -78,6 +82,22 @@ it never produces a figure.
   one API fails, the other carries the run.
 - **Pay read from text must exist in the text.** `pay.stated_in` keeps a figure such as
   "$120K" or "12 LPA" only if it is written in that ad.
+
+### Why two job APIs
+
+Neither source alone gives a full picture, so the agent uses both and lets the model
+decide how.
+
+| Need | Adzuna | JSearch (Google for Jobs) |
+|---|---|---|
+| Market size | Reports the total number of matching ads | No total count |
+| Skills | Ad text cut to about 500 characters | Full ad text, including requirements |
+| Pay | Salary fields, plus its own estimates (excluded) | Salary fields, and pay written in the ad text |
+| Coverage | Adzuna's own listings | LinkedIn, Indeed, Glassdoor and company career sites |
+
+In testing, Adzuna alone found skills in 2 of 31 postings. With both sources, SQL showed
+in 29% of 82 Bangalore postings. Postings from both are merged and deduplicated, and if
+one API fails, the other carries the run.
 
 ### Confidence and outlook
 

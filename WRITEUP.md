@@ -25,11 +25,14 @@ per branch, joined at `tally`. The "enough postings" check counts postings the m
 confirmed as the role, not raw hits. In my first version it ran before tagging, and one
 run stopped with 43 hits of which only 18 were relevant; moving it after tagging fixed it.
 
-**Tools.** Two LangChain `@tool`s are bound to the model: Adzuna, which reports market
-size, and JSearch (Google for Jobs), which returns full ad text. The model picks per run,
-and if one fails the other carries it. Postings travel as the tool artifact, so they never
-pass through the model. With Adzuna alone, skills appeared in 2 of 31 postings; with both,
-SQL showed in 29% of 82 Bangalore postings.
+**Why two job APIs.** No single source covers everything a brief needs. Adzuna reports
+how many ads match, which sizes the market, but cuts each ad to about 500 characters.
+JSearch (Google for Jobs) has no total count, but returns the full ad from LinkedIn,
+Indeed, Glassdoor and career sites, which is where skills and stated pay live. With
+Adzuna alone, skills appeared in 2 of 31 postings; with both, SQL showed in 29% of 82
+Bangalore postings. Both are LangChain `@tool`s bound to the model, whose descriptions say
+what each is good for, so the model picks per run. If one fails, the other carries the
+run. Postings travel as the tool artifact, so they never pass through the model.
 
 **Grounded output.** `measure` turns postings into numbered `Fact`s, each holding its
 posting IDs and a confidence tag (High 30+, Medium 10–29, Low under 10). The writer must
